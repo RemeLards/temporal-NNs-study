@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
+
+# Ambiente (uv)
+.venv/
+
+# Ferramentas
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Dados (grandes): mantém só a estrutura das pastas
+data/**
+!data/**/
+!data/**/.gitkeep
+
+# Resultados de treino (checkpoints, métricas)
+experiments/*
+!experiments/.gitkeep
+*.pt
+*.pth
+*.ckpt
+
+# Sistema / editores
+.DS_Store
+.vscode/
+.idea/

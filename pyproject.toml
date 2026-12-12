@@ -1,0 +1,10 @@
+[project]
+name = "temporal-nns-study"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=2.2.6",
+    "pandas>=2.3.3",
+    "pyyaml>=6.0.4",
+    "torch>=2.14.1",
+]
