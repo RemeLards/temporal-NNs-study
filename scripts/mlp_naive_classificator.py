@@ -1,8 +1,8 @@
-"""MLP mais simples possível: 1 número entra, 1 número sai.
+"""MLP mais simples possível: 1 número entra, um one-hot de 2 posições sai.
 
 Entrada: label do candle atual (1 subiu, -1 desceu, 0 igual)
-Saída:   label previsto do próximo candle (perto de 1 = sobe, perto de -1 = desce)
-Loss:    MSE, como baseline
+Saída:   [desceu, subiu] para o próximo candle; a maior posição é a previsão
+Loss:    MSE contra o alvo one-hot, como baseline
 
 Uso (da raiz do projeto, depois de rodar scripts.make_labels):
     uv run python -m scripts.mlp_naive_classificator
@@ -18,7 +18,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.datasets.direction import Splits, build_splits
+from src.datasets.direction import DOWN, NUM_CLASSES, UP, Splits, build_splits
 from src.evaluation.metrics import DirectionResult, direction_result
 from src.models.mlp import MLP
 from src.training.trainer import EpochLog, fit, predict
@@ -39,14 +39,23 @@ class TrainConfig:
 
 @dataclass
 class InputAnswer:
-    """O que o modelo responde para uma entrada, ao lado da média real."""
+    """O que o modelo responde para uma entrada, ao lado da frequência real.
+
+    Com MSE e alvo one-hot, a melhor saída possível é a frequência de cada
+    classe, então model_up deveria ficar perto de train_share_up.
+    """
 
     current_candle: str
-    model_output: float
-    train_mean: float  # média do próximo label no treino, para essa entrada
+    model_down: float  # posição "desceu" da saída
+    model_up: float  # posição "subiu" da saída
+    train_share_up: float  # fração de vezes que o próximo subiu no treino, para essa entrada
 
     def __str__(self) -> str:
-        return f"candle atual {self.current_candle:6s} -> modelo {self.model_output:+.4f} | média no treino {self.train_mean:+.4f}"
+        return (
+            f"candle atual {self.current_candle:6s} -> "
+            f"modelo [desceu {self.model_down:.4f}, subiu {self.model_up:.4f}] | "
+            f"subiu no treino {self.train_share_up:.4f}"
+        )
 
 
 @dataclass
@@ -81,11 +90,13 @@ def answers_for_each_input(model: nn.Module, train: TensorDataset, device: torch
     answers = []
 
     for value, name in [(1.0, "subiu"), (-1.0, "desceu"), (0.0, "igual")]:
-        model_output = model(torch.tensor([[value]], device=device)).item()
-        # média real do próximo label quando a entrada vale `value`:
-        # é a melhor resposta possível com MSE, então o modelo deveria chegar perto
-        train_mean = targets[inputs == value].mean().item()
-        answers.append(InputAnswer(name, model_output, train_mean))
+        output = model(torch.tensor([[value]], device=device))[0]  # vetor de 2 posições
+
+        # alvos (one-hot) dos pares cuja entrada vale `value`
+        rows = inputs[:, 0] == value
+        train_share_up = targets[rows, UP].mean().item()
+
+        answers.append(InputAnswer(name, output[DOWN].item(), output[UP].item(), train_share_up))
 
     return answers
 
@@ -119,8 +130,8 @@ def main() -> None:
     val_loader = DataLoader(splits.val, batch_size=config.batch_size)
     test_loader = DataLoader(splits.test, batch_size=config.batch_size)
 
-    # 1 número entra (label atual), 1 número sai (próximo label previsto)
-    model = MLP(input_size=1, output_size=1, num_layers=config.num_layers).to(device)
+    # 1 número entra (label atual), 2 saem (uma posição por classe do one-hot)
+    model = MLP(input_size=1, output_size=NUM_CLASSES, num_layers=config.num_layers).to(device)
     print(model)
 
     # loss padrão do fit: MSE

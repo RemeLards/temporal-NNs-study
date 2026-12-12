@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 import torch
 
+from src.datasets.direction import UP
+
 
 @dataclass
 class DirectionResult:
@@ -15,13 +17,16 @@ class DirectionResult:
 
 
 def direction_result(targets: torch.Tensor, outputs: torch.Tensor) -> DirectionResult:
-    """Compara o sinal da saída (positivo = sobe) com o label real (1 ou -1).
+    """Compara a classe prevista com a real, ambas no formato one-hot (N, 2).
+
+    A classe prevista é a posição de maior valor na saída (argmax): se a saída
+    for [0.48, 0.52], o modelo prevê "subiu".
 
     O baseline é a referência mínima: se o modelo não passa de chutar sempre a
     classe mais comum, ele não aprendeu nada útil.
     """
-    predicted_up = outputs > 0
-    actual_up = targets > 0
+    predicted_up = outputs.argmax(dim=1) == UP
+    actual_up = targets.argmax(dim=1) == UP
 
     accuracy = (predicted_up == actual_up).float().mean().item()
 

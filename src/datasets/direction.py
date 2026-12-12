@@ -1,7 +1,9 @@
 """Pares (label do candle atual -> label do próximo candle) para treinar.
 
 Entrada: 1 número, o label do minuto t      (1, -1 ou 0)
-Saída:   1 número, o label do minuto t+1    (1 = subiu, -1 = desceu)
+Saída:   one-hot do minuto t+1, 2 posições [desceu, subiu]
+           desceu -> [1, 0]
+           subiu  -> [0, 1]
 
 Regras:
 - os dois candles precisam ser do mesmo dia;
@@ -19,19 +21,27 @@ from torch.utils.data import TensorDataset
 
 from src.utils.paths import LABELS_CSV
 
+# posição de cada classe no vetor one-hot
+DOWN = 0
+UP = 1
+NUM_CLASSES = 2
+
 
 @dataclass
 class Pairs:
     """Todos os pares válidos, em ordem cronológica. Um índice = um par."""
 
     inputs: np.ndarray  # label do candle atual
-    targets: np.ndarray  # label do próximo candle
+    targets: np.ndarray  # label do próximo candle (1 ou -1)
     day: np.ndarray  # número do dia (0, 1, 2, ...) a que o par pertence
 
 
 @dataclass
 class Splits:
-    """Treino, validação e teste, já como tensores de formato (N, 1)."""
+    """Treino, validação e teste, já como tensores.
+
+    Cada dataset devolve (entrada, alvo): entrada (N, 1), alvo one-hot (N, 2).
+    """
 
     train: TensorDataset
     val: TensorDataset
@@ -68,15 +78,24 @@ def build_pairs(csv_path: Path = LABELS_CSV) -> Pairs:
     )
 
 
+def to_one_hot(labels: np.ndarray) -> np.ndarray:
+    """Labels 1/-1 viram vetores one-hot: -1 -> [1, 0], 1 -> [0, 1]."""
+    one_hot = np.zeros((len(labels), NUM_CLASSES), dtype=np.float32)
+    one_hot[labels == -1, DOWN] = 1.0
+    one_hot[labels == 1, UP] = 1.0
+    return one_hot
+
+
 def to_dataset(inputs: np.ndarray, targets: np.ndarray) -> TensorDataset:
     """Converte arrays numpy em um Dataset do PyTorch.
 
-    unsqueeze(-1) adiciona a dimensão de "features": (N,) vira (N, 1), que é o
-    formato que a MLP espera (N amostras, 1 número por amostra).
+    - entrada: unsqueeze(-1) adiciona a dimensão de "features": (N,) vira
+      (N, 1), o formato que a MLP espera (N amostras, 1 número por amostra)
+    - alvo: label 1/-1 vira one-hot, formato (N, 2)
     """
     return TensorDataset(
         torch.from_numpy(inputs).unsqueeze(-1),
-        torch.from_numpy(targets).unsqueeze(-1),
+        torch.from_numpy(to_one_hot(targets)),
     )
 
 
