@@ -35,3 +35,32 @@ def direction_result(targets: torch.Tensor, outputs: torch.Tensor) -> DirectionR
     baseline = max(share_up, 1 - share_up)
 
     return DirectionResult(accuracy, baseline)
+
+
+@dataclass
+class ForecastResult:
+    """Quão bem uma previsão de vários passos acerta, passo a passo.
+
+    Cada lista tem uma posição por passo do futuro: [t+1, t+2, ...].
+    """
+
+    mse_per_step: list[float]  # erro quadrático médio do valor previsto
+    direction_accuracy_per_step: list[float]  # acerto do sinal (sobe/desce), ignorando alvos 0
+
+
+def forecast_result(targets: torch.Tensor, outputs: torch.Tensor) -> ForecastResult:
+    """Compara previsões e alvos de formato (N, horizon), passo a passo."""
+    mse_per_step = ((outputs - targets) ** 2).mean(dim=0)
+
+    # acerto de direção: saída positiva = previu subida. Alvos 0 ("ficou igual")
+    # não têm direção, então ficam de fora dessa conta
+    has_direction = targets != 0
+    sign_matches = (outputs > 0) == (targets > 0)
+
+    direction_accuracy_per_step = []
+    for step in range(targets.shape[1]):
+        step_mask = has_direction[:, step]
+        accuracy = sign_matches[step_mask, step].float().mean().item()
+        direction_accuracy_per_step.append(accuracy)
+
+    return ForecastResult(mse_per_step.tolist(), direction_accuracy_per_step)

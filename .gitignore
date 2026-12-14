@@ -21,8 +21,8 @@ data/**
 !data/**/.gitkeep
 
 # Resultados de treino (checkpoints, métricas)
-experiments/*
-!experiments/.gitkeep
+runs/*
+!runs/.gitkeep
 *.pt
 *.pth
 *.ckpt

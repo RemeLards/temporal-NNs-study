@@ -1,10 +1,10 @@
 """Gera o CSV com rótulos de direção (1 subiu, -1 desceu, 0 igual).
 
 Lê o CSV original em data/raw/ e salva uma cópia com a coluna "label" em
-data/processed/. Os scripts de treino leem esse arquivo.
+data/processed/. Os experimentos de treino leem esse arquivo.
 
 Uso (da raiz do projeto):
-    uv run python -m scripts.make_labels
+    uv run python -m experiments.make_labels
 """
 
 import pandas as pd

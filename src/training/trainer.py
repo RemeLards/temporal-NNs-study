@@ -2,7 +2,6 @@
 devolva saídas no mesmo formato dos alvos.
 """
 
-import copy
 from dataclasses import dataclass
 
 import torch
@@ -15,6 +14,7 @@ class EpochLog:
     """Losses de uma época, para acompanhar a curva de aprendizado."""
 
     epoch: int
+    lr: float  # learning rate usado nesta época
     train_loss: float
     val_loss: float
 
@@ -89,14 +89,19 @@ def fit(
     device: torch.device,
     epochs: int = 20,
     lr: float = 1e-3,
-    patience: int = 5,
     loss_fn: nn.Module | None = None,
+    anneal_lr: bool = False,
+    min_lr: float = 0.0,
 ) -> tuple[nn.Module, list[EpochLog]]:
-    """Treina com early stopping na loss de validação e devolve o melhor modelo.
+    """Treina por `epochs` épocas e devolve o modelo como ficou na última.
 
-    Early stopping: se a loss de validação passar `patience` épocas sem melhorar,
-    o treino para. No fim, o modelo volta para os pesos da melhor época, e não
-    os da última (que podem já estar decorando o treino).
+    A loss de validação é calculada a cada época só para acompanhar a curva
+    (e marcar com * a melhor até agora); ela não interfere no treino.
+
+    Annealing (anneal_lr=True): o learning rate começa em `lr` e desce
+    suavemente, em forma de cosseno, até `min_lr` na última época. Passos
+    grandes no começo para andar rápido, passos pequenos no fim para ajustar
+    fino sem ficar pulando em volta do mínimo.
 
     loss_fn padrão: MSE.
     """
@@ -104,31 +109,29 @@ def fit(
         loss_fn = nn.MSELoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
+    scheduler = None
+    if anneal_lr:
+        # T_max = quantas épocas até chegar em min_lr
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs, eta_min=min_lr)
+
     history: list[EpochLog] = []
     best_val_loss = float("inf")
-    # deepcopy: state_dict() devolve referências aos pesos, que continuariam mudando
-    best_weights = copy.deepcopy(model.state_dict())
-    epochs_without_improvement = 0
 
     for epoch in range(1, epochs + 1):
+        current_lr = optimizer.param_groups[0]["lr"]  # lr desta época (o scheduler muda esse valor)
+
         train_loss = train_one_epoch(model, train_loader, loss_fn, optimizer, device)
         val_loss = evaluate_loss(model, val_loader, loss_fn, device)
-        history.append(EpochLog(epoch, train_loss, val_loss))
+        history.append(EpochLog(epoch, current_lr, train_loss, val_loss))
+
+        if scheduler is not None:
+            scheduler.step()  # baixa o lr para a próxima época
 
         improved = val_loss < best_val_loss
         if improved:
             best_val_loss = val_loss
-            best_weights = copy.deepcopy(model.state_dict())
-            epochs_without_improvement = 0
-        else:
-            epochs_without_improvement += 1
 
         marker = " *" if improved else ""  # * marca a melhor época até agora
-        print(f"época {epoch:3d} | treino {train_loss:.5f} | val {val_loss:.5f}{marker}")
+        print(f"época {epoch:3d} | lr {current_lr:.2e} | treino {train_loss:.5f} | val {val_loss:.5f}{marker}")
 
-        if epochs_without_improvement >= patience:
-            print(f"early stopping (val sem melhorar há {patience} épocas)")
-            break
-
-    model.load_state_dict(best_weights)
     return model, history

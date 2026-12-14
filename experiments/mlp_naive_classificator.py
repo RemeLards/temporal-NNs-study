@@ -4,8 +4,8 @@ Entrada: label do candle atual (1 subiu, -1 desceu, 0 igual)
 Saída:   [desceu, subiu] para o próximo candle; a maior posição é a previsão
 Loss:    MSE contra o alvo one-hot, como baseline
 
-Uso (da raiz do projeto, depois de rodar scripts.make_labels):
-    uv run python -m scripts.mlp_naive_classificator
+Uso (da raiz do projeto, depois de rodar experiments.make_labels):
+    uv run python -m experiments.mlp_naive_classificator
 """
 
 import argparse
@@ -29,11 +29,11 @@ from src.utils.seed import set_seed
 class TrainConfig:
     """Hiperparâmetros do treino. Os valores aqui são os padrões da linha de comando."""
 
+    hidden_size: int = 10  # neurônios em cada camada oculta
     num_layers: int = 5  # camadas ocultas da MLP
-    epochs: int = 10  # máximo de épocas (o early stopping pode parar antes)
+    epochs: int = 10  # quantas épocas treinar
     batch_size: int = 1024  # pares por atualização dos pesos
     lr: float = 1e-3  # learning rate do Adam
-    patience: int = 3  # épocas sem melhora na validação até parar
     seed: int = 42  # semente, para o treino ser reproduzível
 
 
@@ -73,11 +73,11 @@ def parse_config() -> TrainConfig:
     """Lê a linha de comando (ex.: --epochs 20) e devolve um TrainConfig."""
     default = TrainConfig()
     parser = argparse.ArgumentParser()
+    parser.add_argument("--hidden-size", type=int, default=default.hidden_size)
     parser.add_argument("--num-layers", type=int, default=default.num_layers)
     parser.add_argument("--epochs", type=int, default=default.epochs)
     parser.add_argument("--batch-size", type=int, default=default.batch_size)
     parser.add_argument("--lr", type=float, default=default.lr)
-    parser.add_argument("--patience", type=int, default=default.patience)
     parser.add_argument("--seed", type=int, default=default.seed)
     return TrainConfig(**vars(parser.parse_args()))
 
@@ -109,7 +109,7 @@ def evaluate(model: nn.Module, loader: DataLoader, device: torch.device) -> Dire
 
 def save(experiment: Experiment, model: nn.Module) -> Path:
     """Salva pesos (model.pt) e resultados (results.json) numa pasta nova com data e hora."""
-    folder = Path("experiments") / f"mlp_naive_classificator_{datetime.now():%Y%m%d_%H%M%S}"
+    folder = Path("runs") / f"mlp_naive_classificator_{datetime.now():%Y%m%d_%H%M%S}"
     folder.mkdir(parents=True)
     torch.save(model.state_dict(), folder / "model.pt")
     (folder / "results.json").write_text(json.dumps(asdict(experiment), indent=2))
@@ -121,7 +121,7 @@ def main() -> None:
     set_seed(config.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    splits: Splits = build_splits()
+    splits: Splits = build_splits(window_size=1)
     print(f"pares -> treino {len(splits.train):,} | val {len(splits.val):,} | teste {len(splits.test):,}")
 
     # shuffle só no treino: embaralhar os pares ajuda o gradiente, e cada par já
@@ -131,13 +131,13 @@ def main() -> None:
     test_loader = DataLoader(splits.test, batch_size=config.batch_size)
 
     # 1 número entra (label atual), 2 saem (uma posição por classe do one-hot)
-    model = MLP(input_size=1, output_size=NUM_CLASSES, num_layers=config.num_layers).to(device)
+    model = MLP(input_size=1, hidden_size=config.hidden_size, output_size=NUM_CLASSES, num_layers=config.num_layers).to(device)
     print(model)
 
     # loss padrão do fit: MSE
     model, history = fit(
         model, train_loader, val_loader, device,
-        epochs=config.epochs, lr=config.lr, patience=config.patience,
+        epochs=config.epochs, lr=config.lr,
     )
 
     print("\nresposta do modelo para cada entrada:")
